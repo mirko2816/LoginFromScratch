@@ -1,12 +1,33 @@
 // const http = require('http');
 // const fs = require('fs');
-import http from "http";
+import https from "https";
 import fs from "fs";
+import constants from "constants";
 import { open } from "sqlite";
 import sqlite3 from "sqlite3";
+import path from 'path'
+import { fileURLToPath } from 'url'
+import { dirname } from 'path'
+
 
 const hostname = '127.0.0.1'
 const port = 3000
+
+// Configuracion de los certificados HTTPS
+// ----------------------------------------------------
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = dirname(__filename)
+
+const sslOptions = {
+    key: fs.readFileSync(path.join(__dirname, '../ssl/key.pem')),
+    cert: fs.readFileSync(path.join(__dirname, '../ssl/cert.pem')),
+    minVersion: 'TLSv1.2',
+    secureOptions:
+        constants.SSL_OP_NO_SSLv3 |
+        constants.SSL_OP_NO_TLSv1 |
+        constants.SSL_OP_NO_TLSv1_1
+}
+// ----------------------------------------------------
 
 // Funciones para cargar HTML y TEXTO PLANO al response
 // ----------------------------------------------------
@@ -38,7 +59,7 @@ function enviarTexto(response, texto) {
 async function validarCredencial(usuario, contra) {
     // abre la conexion a la base de datos
     const db = await open({
-        filename: "./prueba.db",
+        filename: "./database/prueba.db",
         driver: sqlite3.Database,
     });
 
@@ -71,7 +92,13 @@ function recuperarCredenciales(body){
 }
 // ----------------------------------------------------
 
-const server = http.createServer((req, res) => {
+const server = https.createServer(sslOptions,(req, res) => {
+    // Headers de seguridad
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('X-XSS-Protection', '1; mode=block');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     
     if(req.url=='/' && req.method == 'GET')
     {
@@ -81,7 +108,7 @@ const server = http.createServer((req, res) => {
     else if(req.url=='/login' && req.method == 'GET')
     {
         console.log('algun individuo (tu) esta intentando ingresar al login')
-        enviarHTML(res, 'login.html')
+        enviarHTML(res, './public/login.html')
     }
 
     else if(req.url=='/login' && req.method == 'POST')
@@ -98,7 +125,7 @@ const server = http.createServer((req, res) => {
             const credenciales = recuperarCredenciales(body)
             
             if (await validarCredencial(credenciales.usuario, credenciales.contra)) {
-                enviarHTML(res, 'index.html')
+                enviarHTML(res, './public/index.html')
             } else {
                 enviarTexto(res, 'credenciales incorrectas pa')
             }
@@ -112,6 +139,11 @@ const server = http.createServer((req, res) => {
         res.end('que andas buscando eh?')
     }
 })
+
+// manejador de errores
+server.on('error', (error) => {
+  console.error('Server error:', error);
+});
 
 server.listen(port, hostname, () => {
     console.log(`Server corriendo en http://${hostname}:${port}/`)
